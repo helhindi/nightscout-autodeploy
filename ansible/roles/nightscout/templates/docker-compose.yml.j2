@@ -63,7 +63,7 @@ services:
       ENABLE: "{{ nightscout_enable }}"
       AUTH_DEFAULT_ROLES: "{{ nightscout_auth_default_roles }}"
       INSECURE_USE_HTTP: "true"   # Traefik terminates TLS upstream
-      HOSTNAME: "{{ nightscout_domain }}"
+      HOSTNAME: "0.0.0.0"         # Bind to all interfaces so Traefik can reach the app
     # Bind the app port only to localhost so curl from the VM works for the
     # health check, but it isn't reachable on the public IP. Public access
     # comes via Traefik on 443.
