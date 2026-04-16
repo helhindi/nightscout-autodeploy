@@ -1,0 +1,55 @@
+---
+- name: Create deploy directory tree
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ deploy_dir }}",                       mode: '0750' }
+    - { path: "{{ deploy_dir }}/traefik",               mode: '0750' }
+    - { path: "{{ deploy_dir }}/traefik/letsencrypt",   mode: '0700' }
+
+- name: Render docker-compose.yml
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ deploy_dir }}/docker-compose.yml"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: '0640'
+  notify: restart nightscout stack
+
+- name: Render .env (mode 0600)
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ deploy_dir }}/.env"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: '0600'
+    no_log: true
+  notify: restart nightscout stack
+
+- name: Pull images
+  community.docker.docker_compose_v2_pull:
+    project_src: "{{ deploy_dir }}"
+  become_user: "{{ deploy_user }}"
+
+- name: Bring stack up
+  community.docker.docker_compose_v2:
+    project_src: "{{ deploy_dir }}"
+    state: present
+  become_user: "{{ deploy_user }}"
+
+- name: Flush handlers (apply any pending restart now)
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for Nightscout to respond on its internal port
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:1337/api/v1/status.json"
+    status_code: 200
+  register: ns_health
+  retries: 30
+  delay: 5
+  until: ns_health.status == 200
+  changed_when: false

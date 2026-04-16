@@ -1,0 +1,12 @@
+ansible/inventory.ini
+ansible/group_vars/all.yml
+*.retry
+ansible/.ansible/
+ansible/collections/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*~
+*.bak

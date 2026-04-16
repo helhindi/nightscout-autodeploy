@@ -1,0 +1,67 @@
+---
+- name: Update apt cache and apply safe upgrades
+  ansible.builtin.apt:
+    update_cache: true
+    upgrade: safe
+    cache_valid_time: 3600
+
+- name: Install base + security packages
+  ansible.builtin.apt:
+    name:
+      - ufw
+      - fail2ban
+      - unattended-upgrades
+      - ca-certificates
+      - curl
+      - gnupg
+      - python3-pip
+      - python3-docker
+    state: present
+
+- name: Enable unattended security upgrades
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    mode: '0644'
+
+- name: Set UFW default policies
+  community.general.ufw:
+    direction: "{{ item.direction }}"
+    policy: "{{ item.policy }}"
+  loop:
+    - { direction: incoming, policy: deny }
+    - { direction: outgoing, policy: allow }
+
+- name: Allow inbound TCP ports
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop: "{{ firewall_allowed_tcp_ports }}"
+
+- name: Enable UFW
+  community.general.ufw:
+    state: enabled
+
+- name: Harden sshd
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: "^#?\\s*{{ item.key }}\\b"
+    line: "{{ item.key }} {{ item.value }}"
+    state: present
+    validate: 'sshd -t -f %s'
+  loop:
+    - { key: PermitRootLogin,        value: "{{ ssh_permit_root_login }}" }
+    - { key: PasswordAuthentication, value: "{{ ssh_password_authentication }}" }
+    - { key: X11Forwarding,          value: "no" }
+    - { key: ClientAliveInterval,    value: "300" }
+    - { key: MaxAuthTries,           value: "3" }
+  notify: restart ssh
+
+- name: Enable and start fail2ban
+  ansible.builtin.systemd:
+    name: fail2ban
+    enabled: true
+    state: started

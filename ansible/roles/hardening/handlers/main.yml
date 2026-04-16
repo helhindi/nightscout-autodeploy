@@ -1,0 +1,5 @@
+---
+- name: restart ssh
+  ansible.builtin.systemd:
+    name: "{{ 'ssh' if ansible_distribution_major_version | int < 24 else 'ssh.socket' }}"
+    state: restarted

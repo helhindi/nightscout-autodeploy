@@ -1,0 +1,9 @@
+# Copy to inventory.ini and edit.
+# For Oracle Cloud Always Free ARM Ampere VMs the user is `ubuntu` by default.
+# For Hetzner / OVH Ubuntu images, the user is also `ubuntu` (or `root` on bare).
+
+[nightscout]
+ns1 ansible_host=YOUR.VM.PUBLIC.IP ansible_user=ubuntu ansible_ssh_private_key_file=~/.ssh/id_ed25519
+
+[nightscout:vars]
+ansible_python_interpreter=/usr/bin/python3
