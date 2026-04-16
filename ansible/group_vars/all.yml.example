@@ -28,7 +28,7 @@ deploy_user: nightscout
 deploy_dir: /opt/nightscout
 
 # SSH hardening (will lock you out if your key isn't on the box — beware)
-ssh_permit_root_login: "no"
+ssh_permit_root_login: "prohibit-password"
 ssh_password_authentication: "no"
 
 # Firewall — only these inbound TCP ports
@@ -40,4 +40,4 @@ firewall_allowed_tcp_ports:
 # Image versions. Pin SHAs in production.
 nightscout_image: "nightscout/cgm-remote-monitor:latest"
 mongo_image: "mongo:6.0"
-traefik_image: "traefik:v3.1"
+traefik_image: "traefik:latest"
