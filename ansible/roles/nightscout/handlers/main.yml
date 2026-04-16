@@ -2,5 +2,6 @@
 - name: restart nightscout stack
   community.docker.docker_compose_v2:
     project_src: "{{ deploy_dir }}"
-    state: restarted
+    state: present
+    recreate: always
   become_user: "{{ deploy_user }}"
