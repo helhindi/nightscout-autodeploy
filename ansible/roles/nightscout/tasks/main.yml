@@ -27,7 +27,7 @@
     owner: "{{ deploy_user }}"
     group: "{{ deploy_user }}"
     mode: '0600'
-    no_log: true
+  no_log: true
   notify: restart nightscout stack
 
 - name: Pull images
@@ -47,9 +47,9 @@
 - name: Wait for Nightscout to respond on its internal port
   ansible.builtin.uri:
     url: "http://127.0.0.1:1337/api/v1/status.json"
-    status_code: 200
+    status_code: [200, 401]
   register: ns_health
   retries: 30
   delay: 5
-  until: ns_health.status == 200
+  until: ns_health.status in [200, 401]
   changed_when: false
