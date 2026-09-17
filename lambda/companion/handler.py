@@ -86,13 +86,12 @@ def flatten(item: dict[str, Any]) -> dict[str, Any]:
 
 def login(password: str):
     cfg = Config(user_agent=ANDROID_UA)
-    idp = boto3.client("cognito-idp", region_name=COGNITO_REGION, config=cfg)
     user = Cognito(
         USER_POOL_ID,
         CLIENT_ID,
         username=EMAIL,
         user_pool_region=COGNITO_REGION,
-        client=idp,
+        botocore_config=cfg,
     )
     user.authenticate(password=password)
     if not user.id_token:
