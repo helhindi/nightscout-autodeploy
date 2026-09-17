@@ -1,5 +1,6 @@
 ansible/inventory.ini
 ansible/group_vars/all.yml
+.api-secret
 *.retry
 ansible/.ansible/
 ansible/collections/

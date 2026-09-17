@@ -1,4 +1,11 @@
 ---
+- name: Allow Nightscout HTTP/HTTPS through UFW
+  community.general.ufw:
+    rule: allow
+    port: "{{ item | string }}"
+    proto: tcp
+  loop: "{{ nightscout_ufw_ports }}"
+
 - name: Create deploy directory tree
   ansible.builtin.file:
     path: "{{ item.path }}"
@@ -10,6 +17,25 @@
     - { path: "{{ deploy_dir }}",                       mode: '0750' }
     - { path: "{{ deploy_dir }}/traefik",               mode: '0750' }
     - { path: "{{ deploy_dir }}/traefik/letsencrypt",   mode: '0700' }
+
+- name: Install CamAPS companion poller
+  ansible.builtin.copy:
+    src: camaps_companion_poller.py
+    dest: "{{ deploy_dir }}/camaps_companion_poller.py"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0640"
+  notify: restart nightscout stack
+  when: camaps_companion_enabled | default(false)
+
+- name: Install consumables status app
+  ansible.builtin.copy:
+    src: status-app/
+    dest: "{{ deploy_dir }}/status-app/"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0644"
+  notify: restart nightscout stack
 
 - name: Render docker-compose.yml
   ansible.builtin.template:
@@ -27,7 +53,7 @@
     owner: "{{ deploy_user }}"
     group: "{{ deploy_user }}"
     mode: '0600'
-    no_log: true
+  no_log: true
   notify: restart nightscout stack
 
 - name: Pull images
@@ -47,9 +73,9 @@
 - name: Wait for Nightscout to respond on its internal port
   ansible.builtin.uri:
     url: "http://127.0.0.1:1337/api/v1/status.json"
-    status_code: 200
+    status_code: [200, 401]
   register: ns_health
   retries: 30
   delay: 5
-  until: ns_health.status == 200
+  until: ns_health.status in [200, 401]
   changed_when: false

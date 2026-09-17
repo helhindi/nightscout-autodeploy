@@ -41,6 +41,13 @@
     append: true
     create_home: true
 
+- name: Allow admin user to use docker
+  ansible.builtin.user:
+    name: "{{ admin_user }}"
+    groups: docker
+    append: true
+  when: admin_user is defined
+
 - name: Ensure Docker daemon is enabled and running
   ansible.builtin.systemd:
     name: docker

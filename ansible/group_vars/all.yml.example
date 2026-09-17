@@ -27,17 +27,64 @@ nightscout_auth_default_roles: "denied"
 deploy_user: nightscout
 deploy_dir: /opt/nightscout
 
-# SSH hardening (will lock you out if your key isn't on the box — beware)
-ssh_permit_root_login: "no"
-ssh_password_authentication: "no"
+# === HARDENING (kept in lockstep with the `oc` project) ===
+# This VM is shared with the `oc` project; both projects deploy the SAME
+# hardening role to avoid clashes (see roles/hardening/tasks/main.yml).
+admin_user: "bittensor"
+# Defaults to your local public key. Override if you want to deploy a different one.
+admin_ssh_pubkey: "{{ lookup('file', lookup('env', 'HOME') + '/.ssh/id_ecdsa.pub') }}"
+ssh_port: 22
 
-# Firewall — only these inbound TCP ports
-firewall_allowed_tcp_ports:
-  - 22
+# Hostname set on the VM. Match `oc`'s value if this is the shared oc-ionos VM.
+tailscale_hostname: "oc-ionos"
+system_timezone: "UTC"
+swap_size: "4G"
+firewall_allow_public_ssh: true
+
+# === NIGHTSCOUT-SPECIFIC FIREWALL ===
+# These are added on top of SSH + tailscale0 by the hardening role.
+nightscout_ufw_ports:
   - 80
   - 443
 
-# Image versions. Pin SHAs in production.
+# === GLOOKO BRIDGE (optional) ===
+# Pulls CGM + treatment data from Glooko's API and pushes to Nightscout.
+# Useful when your primary CamAPS FX iPhone can't push directly (no iOS uploader).
+# Latency: CamAPS uploads to Glooko ~hourly, so data here is delayed up to ~60 min.
+# See docs/GLOOKO.md for details.
+glooko_bridge_enabled: false
+glooko_email: ""
+glooko_password: ""
+# Region controls which Glooko API cluster the bridge talks to:
+#   eu         → eu.api.glooko.com       (UK, EU users — USE THIS)
+#   default    → api.glooko.com          (rest-of-world)
+#   production → externalapi.glooko.com
+glooko_region: "eu"
+# Poll interval in seconds. 300-600 is polite; faster gets no fresher data
+# because Glooko itself only receives from CamAPS roughly hourly.
+glooko_fetch_interval: 300
+
+# === IMAGE VERSIONS === (pin SHAs in production)
 nightscout_image: "nightscout/cgm-remote-monitor:latest"
 mongo_image: "mongo:6.0"
-traefik_image: "traefik:v3.1"
+traefik_image: "traefik:latest"
+# nightscout-connect is the official multi-source bridge (Glooko, Dexcom Share,
+# LibreLinkUp, CareLink, etc.). Cloned into a named volume at first start so
+# we don't depend on an un-maintained Docker Hub image.
+glooko_bridge_node_image: "node:20-alpine"
+glooko_bridge_repo: "https://github.com/nightscout/nightscout-connect.git"
+glooko_bridge_git_ref: "main"
+
+# === CAMAPS COMPANION BRIDGE (optional) ===
+# Polls CamDiab Cognito + DynamoDB using a companion (follower) account.
+# IDs come from an HTTP Toolkit capture of CamAPS Companion login.
+# Do not commit the real password. Leave password empty until you set it.
+camaps_companion_enabled: false
+camaps_companion_email: ""
+camaps_companion_password: ""
+camaps_cognito_region: "eu-west-1"
+camaps_cognito_user_pool_id: ""
+camaps_cognito_client_id: ""
+camaps_cognito_identity_pool_id: ""
+camaps_dynamodb_table: "LibVal"
+camaps_companion_poll_seconds: 60

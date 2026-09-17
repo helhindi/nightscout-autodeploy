@@ -11,6 +11,36 @@
       failed_when: false
       tags: always
 
+    # Fresh Ubuntu images run unattended-upgrades on first boot, which holds
+    # /var/lib/dpkg/lock-frontend and breaks our apt tasks. First-boot upgrades
+    # on a fresh image can easily take 15+ minutes. Stop the timers so a new
+    # run can't start mid-deploy, then wait for any current run to finish.
+    - name: Stop apt-daily timers so they can't start a new run mid-deploy
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: stopped
+      loop:
+        - apt-daily.timer
+        - apt-daily-upgrade.timer
+        - apt-daily.service
+        - apt-daily-upgrade.service
+      failed_when: false
+      tags: always
+
+    # Poll until no process is holding any of the apt/dpkg locks.
+    # Using `until:` retries keeps the shell block trivial so Ansible's arg
+    # splitter doesn't get confused by pipes / quotes / brackets.
+    - name: Wait for apt/dpkg locks to be released (up to 30 min)
+      ansible.builtin.shell: >-
+        fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock
+      register: apt_lock_check
+      changed_when: false
+      failed_when: false
+      retries: 180
+      delay: 10
+      until: apt_lock_check.rc != 0
+      tags: always
+
     - name: Assert Ubuntu (other distros work but aren't tested)
       ansible.builtin.assert:
         that:
@@ -26,3 +56,6 @@
       tags: [docker]
     - role: nightscout
       tags: [nightscout, app]
+    - role: glooko_bridge
+      tags: [glooko, verify]
+      when: glooko_bridge_enabled | default(false)
