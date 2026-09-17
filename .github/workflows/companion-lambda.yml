@@ -1,0 +1,99 @@
+name: Companion Lambda (OpenTofu)
+
+on:
+  pull_request:
+    paths:
+      - "infra/companion-lambda/**"
+      - "lambda/companion/**"
+      - "scripts/package-companion-lambda.sh"
+      - ".github/workflows/companion-lambda.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infra/companion-lambda/**"
+      - "lambda/companion/**"
+      - "scripts/package-companion-lambda.sh"
+      - ".github/workflows/companion-lambda.yml"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: companion-lambda
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: fmt validate plan
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: infra/companion-lambda
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.12.6
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::765337712210:role/github-actions-nightscout-autodeploy
+          aws-region: eu-west-2
+      - name: Package Lambda
+        working-directory: .
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zip
+          python3 -m pip install -r lambda/companion/requirements.txt -t lambda/companion/build/pkg
+          cp lambda/companion/handler.py lambda/companion/build/pkg/
+          (cd lambda/companion/build/pkg && zip -qr ../function.zip .)
+      - name: tofu fmt
+        run: tofu fmt -check -recursive
+      - name: tofu init
+        run: tofu init -input=false
+      - name: tofu validate
+        run: tofu validate
+      - name: tofu plan
+        run: tofu plan -input=false -out=tfplan
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: tfplan
+          path: infra/companion-lambda/tfplan
+
+  apply:
+    name: apply
+    needs: validate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: prod
+    defaults:
+      run:
+        shell: bash
+        working-directory: infra/companion-lambda
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.12.6
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::765337712210:role/github-actions-nightscout-autodeploy
+          aws-region: eu-west-2
+      - name: Package Lambda
+        working-directory: .
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zip
+          python3 -m pip install -r lambda/companion/requirements.txt -t lambda/companion/build/pkg
+          cp lambda/companion/handler.py lambda/companion/build/pkg/
+          (cd lambda/companion/build/pkg && zip -qr ../function.zip .)
+      - name: tofu apply
+        run: |
+          set -euo pipefail
+          tofu init -input=false
+          tofu apply -input=false -auto-approve
