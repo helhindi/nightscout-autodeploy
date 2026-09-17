@@ -1,5 +1,10 @@
 ansible/inventory.ini
 ansible/group_vars/all.yml
+.api-secret
+lambda/companion/build/
+infra/companion-lambda/.terraform/
+**/.terraform/
+*.tfplan
 *.retry
 ansible/.ansible/
 ansible/collections/
