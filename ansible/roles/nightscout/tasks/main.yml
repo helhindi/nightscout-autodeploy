@@ -18,6 +18,13 @@
     - { path: "{{ deploy_dir }}/traefik",               mode: '0750' }
     - { path: "{{ deploy_dir }}/traefik/letsencrypt",   mode: '0700' }
 
+- name: Build Nightscout from the fork
+  ansible.builtin.import_tasks: build.yml
+  when: nightscout_build_ref | length > 0
+
+- name: Back up before an upgrade
+  ansible.builtin.import_tasks: backup.yml
+
 - name: Install CamAPS companion poller
   ansible.builtin.copy:
     src: camaps_companion_poller.py

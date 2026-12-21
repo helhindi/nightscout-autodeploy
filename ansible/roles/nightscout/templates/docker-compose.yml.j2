@@ -48,7 +48,10 @@ services:
       start_period: 30s
 
   nightscout:
-    image: {{ nightscout_image }}
+    image: {{ nightscout_run_image }}
+{% if nightscout_build_ref %}
+    pull_policy: never   # built on this VM, not in any registry
+{% endif %}
     container_name: nightscout
     restart: unless-stopped
     depends_on:
