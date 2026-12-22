@@ -146,6 +146,17 @@ sudo -u nightscout -H bash -c 'cd /opt/nightscout && docker compose start nights
 To go back to the published image, set `nightscout_build_ref: ""` in
 `group_vars/all.yml` and redeploy.
 
+### One-off: old cartridge units counted as insulin
+
+`/status` used to save cartridge units as `insulin`, which Nightscout counts as a
+delivered dose in IOB and reports. It now saves them as `cartridgeUnits`. After
+deploying that change, convert the entries already saved by running this on the VM.
+Only cartridge entries are touched, and the number is kept:
+
+```bash
+sudo docker exec nightscout-mongo sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin nightscout --eval "db.treatments.updateMany({eventType: \"Insulin Change\", insulin: {\$gt: 0}}, {\$rename: {insulin: \"cartridgeUnits\"}})"' && sudo docker restart nightscout
+```
+
 ## Pointing CamAPS FX data at it (the bridge)
 
 Once your endpoint is live, you have three viable bridges:

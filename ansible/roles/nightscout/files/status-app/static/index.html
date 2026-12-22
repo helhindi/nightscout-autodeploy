@@ -300,7 +300,7 @@
       unitsLabel.hidden = kind !== "cartridge";
       percent.hidden = kind !== "battery";
       percentLabel.hidden = kind !== "battery";
-      units.value = kind === "cartridge" && item.insulin ? item.insulin : "";
+      units.value = kind === "cartridge" && item.units ? item.units : "";
       percent.value = kind === "battery" && item.charge_pct != null ? item.charge_pct : "";
     }
     function openDlg(kind, now) {
