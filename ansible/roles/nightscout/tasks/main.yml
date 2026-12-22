@@ -35,15 +35,6 @@
   notify: restart nightscout stack
   when: camaps_companion_enabled | default(false)
 
-- name: Install consumables status app
-  ansible.builtin.copy:
-    src: status-app/
-    dest: "{{ deploy_dir }}/status-app/"
-    owner: "{{ deploy_user }}"
-    group: "{{ deploy_user }}"
-    mode: "0644"
-  notify: restart nightscout stack
-
 - name: Render docker-compose.yml
   ansible.builtin.template:
     src: docker-compose.yml.j2
@@ -80,6 +71,12 @@
     project_src: "{{ deploy_dir }}"
     state: present
   become_user: "{{ deploy_user }}"
+
+# Nightscout serves /status itself now. While the old container is up, it takes that address.
+- name: Remove the old /status container
+  community.docker.docker_container:
+    name: nightscout-status
+    state: absent
 
 - name: Flush handlers (apply any pending restart now)
   ansible.builtin.meta: flush_handlers
