@@ -67,6 +67,13 @@
   community.docker.docker_compose_v2_pull:
     project_src: "{{ deploy_dir }}"
   become_user: "{{ deploy_user }}"
+  # Docker Hub limits downloads. If it refuses, use the images already here;
+  # the next task still fails if one is missing altogether.
+  register: ns_pull
+  retries: 3
+  delay: 10
+  until: ns_pull is succeeded
+  ignore_errors: true
 
 - name: Bring stack up
   community.docker.docker_compose_v2:
