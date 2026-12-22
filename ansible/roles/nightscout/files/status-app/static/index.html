@@ -206,6 +206,12 @@
       </select>
       <label for="when">Changed at</label>
       <input id="when" name="when" type="datetime-local" required />
+      <label for="fill" id="fillLabel" hidden>New or refill?</label>
+      <select id="fill" name="fill" hidden style="width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:#111">
+        <option value="">Choose</option>
+        <option value="new">New cartridge</option>
+        <option value="refill">Refill (once only, within 7 days)</option>
+      </select>
       <label for="units" id="unitsLabel" hidden>Cartridge units</label>
       <input id="units" name="units" type="number" min="0" step="0.1" hidden />
       <label for="percent" id="percentLabel" hidden>Charge percent</label>
@@ -290,7 +296,25 @@
       });
       relUpdated();
     }
+    // Says whether the cartridge is new or refilled, and warns that a refill must be replaced.
+    function showCartridgeFill() {
+      const item = data.cartridge || {};
+      const label = board.querySelectorAll(".row")[KINDS.findIndex(k => k[0] === "cartridge")]?.querySelector(".label");
+      if (!label || !item.fill) return;
+      const due = new Date(new Date(item.changed_at).getTime() + 7 * 864e5).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      const [text, color] = item.state === "overdue" ? [`${item.fill === "refill" ? "Refilled. " : item.fill === "new" ? "Not refilled. " : ""}Over 7 days old: fit a new cartridge now`, "#ff5a4f"]
+        : item.fill === "refill" ? [`Refilled: must be replaced by ${due}`, "#c98500"]
+        : item.fill === "new" ? [`Not refilled yet: replace by ${due}`, "#2e9e4f"]
+        : [`Not recorded as new or refill. Replace by ${due}`, "inherit"];
+      const note = document.createElement("div");
+      note.textContent = text + (item.start_known ? "" : ". New cartridge date not logged, so it may be sooner");
+      note.style.cssText = `color:${color};font-size:14px;font-weight:700`;
+      label.append(note);
+    }
     function syncExtraFields(kind) {
+      document.getElementById("fill").hidden = document.getElementById("fillLabel").hidden = kind !== "cartridge";
+      document.getElementById("fill").required = kind === "cartridge";
+      document.getElementById("fill").value = "";
       const item = data[kind] || {};
       const units = document.getElementById("units");
       const unitsLabel = document.getElementById("unitsLabel");
@@ -333,6 +357,7 @@
         changed_at: document.getElementById("when").value,
         notes: document.getElementById("notes").value,
       };
+      if (currentKind === "cartridge") payload.fill = document.getElementById("fill").value;
       const units = document.getElementById("units").value;
       if (units) payload.units = units;
       const percent = document.getElementById("percent").value;
@@ -356,6 +381,7 @@
       data = await res.json();
       loadedAt = Date.now();
       render();
+      showCartridgeFill();
     }
     setInterval(relUpdated, 30000);
     load().catch((e) => {

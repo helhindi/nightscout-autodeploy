@@ -41,9 +41,9 @@ KINDS = {
     "cartridge": {
         "eventType": "Insulin Change",
         "label": "Cartridge",
-        "lifetime_hours": 72,
-        "warn_hours": 44,
-        "critical_hours": 68,
+        "lifetime_hours": 168,
+        "warn_hours": 144,
+        "critical_hours": 168,
         "unit_label": "hours",
     },
     "battery": {
@@ -55,6 +55,9 @@ KINDS = {
         "unit_label": "hours",
     },
 }
+
+# Stored in the treatment's "reason", as on Nightscout's /pumpcalendar page.
+FILLS = {"new": "New cartridge", "refill": "Refill"}
 
 app = Flask(__name__, static_folder=STATIC, static_url_path="/status/static")
 
@@ -110,6 +113,64 @@ def latest_for(kind: str) -> dict | None:
     return best
 
 
+def cartridge_rows(extra: dict | None = None) -> list[dict]:
+    """Cartridge changes, oldest first."""
+    r = requests.get(
+        f"{NS}/api/v1/treatments.json",
+        params={
+            "find[eventType]": KINDS["cartridge"]["eventType"],
+            "find[created_at][$gte]": "1970-01-01T00:00:00.000Z",
+            "count": 1000,
+        },
+        headers=ns_headers(),
+        timeout=20,
+    )
+    r.raise_for_status()
+    rows = [row for row in (r.json() or []) if parse_when(row.get("created_at"))]
+    if extra:
+        rows.append(extra)
+    return sorted(rows, key=lambda row: parse_when(row["created_at"]))
+
+
+def cartridge_of(rows: list[dict], row: dict) -> list[dict]:
+    """Every fill of the cartridge that `row` belongs to. Only a refill continues one."""
+    first = last = next(i for i, other in enumerate(rows) if other is row)
+    while first > 0 and rows[first].get("reason") == FILLS["refill"]:
+        first -= 1
+    while last + 1 < len(rows) and rows[last + 1].get("reason") == FILLS["refill"]:
+        last += 1
+    return rows[first : last + 1]
+
+
+def refill_problem(when: datetime) -> str | None:
+    """A cartridge takes one refill, within 7 days of going in."""
+    added = {"created_at": when.isoformat(), "reason": FILLS["refill"]}
+    fills = cartridge_of(cartridge_rows(added), added)
+    if sum(row.get("reason") == FILLS["refill"] for row in fills) > 1:
+        return "This cartridge has already been refilled once. Fit a new cartridge."
+    age = when - parse_when(fills[0]["created_at"])
+    if age.total_seconds() >= KINDS["cartridge"]["lifetime_hours"] * 3600:
+        return "This cartridge is more than 7 days old. Fit a new cartridge."
+    return None
+
+
+def current_cartridge() -> dict:
+    """Green while new, amber once refilled, red 7 days after it went in."""
+    now = datetime.now(timezone.utc)
+    rows = [row for row in cartridge_rows() if parse_when(row["created_at"]) <= now]
+    if not rows:
+        return {}
+    fills = cartridge_of(rows, rows[-1])
+    started = parse_when(fills[0]["created_at"])
+    info = remaining("cartridge", started)
+    fill = {v: k for k, v in FILLS.items()}.get(rows[-1].get("reason"), "unknown")
+    if info["left_hours"] <= 0:
+        info["state"] = "overdue"
+    else:
+        info["state"] = "warn" if fill == "refill" else "ok"
+    return {**info, "fill": fill, "start_known": fills[0].get("reason") != FILLS["refill"]}
+
+
 def parse_percent(notes: str | None, explicit: Any = None) -> float | None:
     if explicit not in (None, ""):
         try:
@@ -150,7 +211,7 @@ def remaining(kind: str, changed: datetime | None, notes: str = "", percent: flo
             state = "warn"
         else:
             state = "ok"
-    elif kind in ("cannula", "cartridge"):
+    elif kind == "cannula":
         # Amber with 24h left; red when 3 days (72h) is reached.
         if age_h >= 72 or left <= 0:
             state = "overdue"
@@ -191,6 +252,8 @@ def get_consumables():
         notes = (row or {}).get("notes") or ""
         changed = parse_when((row or {}).get("created_at"))
         info = remaining(kind, changed, notes=notes)
+        if kind == "cartridge" and changed:
+            info = current_cartridge() or info
         out[kind] = {
             **spec,
             **info,
@@ -215,6 +278,13 @@ def reset_consumable(kind: str):
         "enteredBy": "status",
         "notes": notes,
     }
+    if kind == "cartridge":
+        if body.get("fill") not in FILLS:
+            return jsonify({"error": "Choose new cartridge or refill"}), 400
+        problem = refill_problem(when) if body["fill"] == "refill" else None
+        if problem:
+            return jsonify({"error": problem}), 400
+        payload["reason"] = FILLS[body["fill"]]
     if kind == "cartridge" and body.get("units") not in (None, ""):
         try:
             units = float(body["units"])
