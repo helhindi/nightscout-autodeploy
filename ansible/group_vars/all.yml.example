@@ -65,6 +65,8 @@ glooko_region: "eu"
 glooko_fetch_interval: 300
 
 # === IMAGE VERSIONS === (pin SHAs in production)
+# Nightscout is built from the fork pinned in roles/nightscout/defaults/main.yml.
+# nightscout_image is used only when nightscout_build_ref is set to "".
 nightscout_image: "nightscout/cgm-remote-monitor:latest"
 mongo_image: "mongo:6.0"
 traefik_image: "traefik:latest"

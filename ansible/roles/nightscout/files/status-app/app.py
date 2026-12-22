@@ -195,7 +195,8 @@ def get_consumables():
             **spec,
             **info,
             "notes": notes,
-            "insulin": (row or {}).get("insulin"),
+            # "insulin" is where entries made before cartridgeUnits kept it.
+            "units": (row or {}).get("cartridgeUnits") or (row or {}).get("insulin"),
             "enteredBy": (row or {}).get("enteredBy") or "",
         }
     return jsonify(out)
@@ -216,11 +217,12 @@ def reset_consumable(kind: str):
     }
     if kind == "cartridge" and body.get("units") not in (None, ""):
         try:
-            payload["insulin"] = float(body["units"])
-            if not notes:
-                payload["notes"] = f"{payload['insulin']:g}U"
+            units = float(body["units"])
         except (TypeError, ValueError):
             return jsonify({"error": "units must be a number"}), 400
+        # Never "insulin": Nightscout counts that as a delivered dose (IOB, reports).
+        payload["cartridgeUnits"] = units
+        payload["notes"] = f"{units:g}U {notes}".strip()
     if kind == "battery" and body.get("percent") not in (None, ""):
         try:
             pct = max(0.0, min(100.0, float(body["percent"])))

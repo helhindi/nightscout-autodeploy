@@ -1,0 +1,27 @@
+---
+# Runs only when the Nightscout image is about to change on an existing install.
+- name: Read the image Nightscout is running
+  ansible.builtin.command: docker inspect --format {% raw %}'{{.Config.Image}}'{% endraw %} nightscout
+  register: ns_running
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Back up the database before changing Nightscout
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      umask 077
+      mkdir -p backups
+      file="backups/nightscout-$(date -u +%Y%m%dT%H%M%SZ).archive.gz"
+      docker start nightscout-mongo >/dev/null
+      docker exec nightscout-mongo sh -c \
+        'exec mongodump --quiet --archive --gzip --authenticationDatabase admin -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --db nightscout' \
+        > "$file.partial"
+      test -s "$file.partial"
+      mv "$file.partial" "$file"
+    executable: /bin/bash
+    chdir: "{{ deploy_dir }}"
+  when:
+    - ns_running.rc == 0
+    - ns_running.stdout != nightscout_run_image
