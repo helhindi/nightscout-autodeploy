@@ -146,10 +146,17 @@ sudo -u nightscout -H bash -c 'cd /opt/nightscout && docker compose start nights
 To go back to the published image, set `nightscout_build_ref: ""` in
 `group_vars/all.yml` and redeploy.
 
+### Supplies page
+
+`https://<your-domain>/status` shows the cartridge, cannula, battery and sensor in
+use, with a calendar and a searchable log. It is part of the Nightscout fork, and
+replaces the separate status app that used to run there. Logging a change needs the
+API secret, once per device. The published Nightscout image does not have this page.
+
 ### One-off: old cartridge units counted as insulin
 
-`/status` used to save cartridge units as `insulin`, which Nightscout counts as a
-delivered dose in IOB and reports. It now saves them as `cartridgeUnits`. After
+The old `/status` used to save cartridge units as `insulin`, which Nightscout counts as a
+delivered dose in IOB and reports. They are now saved as `cartridgeUnits`. After
 deploying that change, convert the entries already saved by running this on the VM.
 Only cartridge entries are touched, and the number is kept:
 

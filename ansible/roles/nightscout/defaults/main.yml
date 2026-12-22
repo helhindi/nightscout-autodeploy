@@ -3,7 +3,7 @@
 # To upgrade, change the ref to a newer full commit SHA and re-run ./deploy.sh.
 # Set nightscout_build_ref to "" to run the published nightscout_image instead.
 nightscout_build_repo: "https://github.com/helhindi/cgm-remote-monitor.git"
-nightscout_build_ref: "4fcfea8b52f6a900f24c9de6c2d276701b8f5f1c"
+nightscout_build_ref: "b8e59538725a796f9420a477742740eb2057272d"
 
 nightscout_built_image: "nightscout-fork:{{ nightscout_build_ref }}"
 nightscout_run_image: "{{ nightscout_built_image if nightscout_build_ref else nightscout_image }}"

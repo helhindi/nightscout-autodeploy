@@ -131,41 +131,6 @@ services:
         exec node /app/bin/nightscout-connect capture /tmp/har
 {% endif %}
 
-  status:
-    image: python:3.12-slim
-    container_name: nightscout-status
-    restart: unless-stopped
-    depends_on:
-      nightscout:
-        condition: service_started
-    working_dir: /app
-    environment:
-      NIGHTSCOUT_URL: "http://nightscout:1337"
-      API_SECRET: ${API_SECRET}
-      STATUS_TZ: "Europe/London"
-      PYTHONUNBUFFERED: "1"
-    volumes:
-      - ./status-app:/app:ro
-    networks:
-      - web
-      - internal
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.status.rule=Host(`{{ nightscout_domain }}`) && PathPrefix(`/status`)
-      - traefik.http.routers.status.priority=20
-      - traefik.http.routers.status.entrypoints=websecure
-      - traefik.http.routers.status.tls=true
-      - traefik.http.routers.status.tls.certresolver=letsencrypt
-      - traefik.http.services.status.loadbalancer.server.port=8080
-      - traefik.docker.network=nightscout_web
-    command:
-      - /bin/sh
-      - -c
-      - |
-        set -e
-        pip install --no-cache-dir -r /app/requirements.txt
-        exec python /app/app.py
-
 {% if camaps_companion_enabled | default(false) %}
   camaps-companion-bridge:
     image: python:3.12-slim
