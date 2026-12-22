@@ -1,0 +1,60 @@
+---
+# The glooko-bridge container is wired into the main nightscout compose file
+# conditionally (see roles/nightscout/templates/docker-compose.yml.j2). This
+# role exists solely to:
+#   1. Validate required credentials BEFORE the compose runs
+#   2. Provide post-deploy health checks that surface auth failures clearly
+#
+# Container lifecycle is owned by the `nightscout` role's compose.
+
+- name: Assert Glooko credentials are provided when bridge is enabled
+  ansible.builtin.assert:
+    that:
+      - glooko_email | length > 0
+      - glooko_password | length > 0
+      - glooko_region in ['eu', 'default', 'production', 'development']
+    fail_msg: |
+      glooko_bridge_enabled is true but required vars are missing.
+      Edit ansible/group_vars/all.yml and set:
+        glooko_email:    "your-glooko-login-email"
+        glooko_password: "your-glooko-password"
+        glooko_region:   "eu"   # UK users
+  when: glooko_bridge_enabled | default(false)
+  tags: [always, glooko]
+
+- name: Wait for glooko-bridge container to settle
+  community.docker.docker_container_info:
+    name: glooko-bridge
+  register: glooko_info
+  retries: 12
+  delay: 10
+  until: glooko_info.container is defined and glooko_info.container.State.Running | default(false)
+  when: glooko_bridge_enabled | default(false)
+  tags: [glooko, verify]
+
+- name: Check bridge has authenticated with Glooko (tail recent logs)
+  ansible.builtin.command:
+    cmd: "docker logs --tail 50 glooko-bridge"
+  register: glooko_logs
+  changed_when: false
+  failed_when: false
+  when: glooko_bridge_enabled | default(false)
+  tags: [glooko, verify]
+
+- name: Surface login errors if present
+  ansible.builtin.fail:
+    msg: |
+      Glooko bridge appears unable to authenticate. Recent logs:
+      ---
+      {{ glooko_logs.stdout | default('(no output)') }}
+      ---
+      Common causes:
+        - Wrong glooko_region (UK users need 'eu')
+        - Wrong password or email
+        - 2FA enabled on Glooko account (not supported)
+        - Glooko account not yet receiving data from CamAPS FX
+  when:
+    - glooko_bridge_enabled | default(false)
+    - glooko_logs.stdout is defined
+    - "'401' in glooko_logs.stdout or 'authentication' in (glooko_logs.stdout | lower) or 'unauthorized' in (glooko_logs.stdout | lower)"
+  tags: [glooko, verify]

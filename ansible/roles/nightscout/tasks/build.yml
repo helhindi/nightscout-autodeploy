@@ -1,0 +1,27 @@
+---
+# Builds before anything is stopped, so the running site stays up meanwhile.
+- name: Look for an existing build of this commit
+  ansible.builtin.command: "docker image inspect {{ nightscout_built_image }}"
+  register: ns_built
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Check there is enough free memory to build without starving the running site
+  ansible.builtin.assert:
+    that: (ansible_facts.memory_mb.nocache.free + ansible_facts.memory_mb.swap.free) >= 2000
+    fail_msg: "Building needs about 2 GB of free memory (RAM plus swap). Add swap or use a bigger VM, then re-run."
+  when: ns_built.rc != 0
+
+- name: Install git (Docker needs it to build from a repository)
+  ansible.builtin.apt:
+    name: git
+    state: present
+    update_cache: true
+  when: ns_built.rc != 0
+
+- name: Build Nightscout from the fork (takes a few minutes)
+  ansible.builtin.command: >-
+    docker build --tag {{ nightscout_built_image }}
+    {{ nightscout_build_repo }}#{{ nightscout_build_ref }}
+  when: ns_built.rc != 0
