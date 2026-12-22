@@ -48,7 +48,10 @@ services:
       start_period: 30s
 
   nightscout:
-    image: {{ nightscout_image }}
+    image: {{ nightscout_run_image }}
+{% if nightscout_build_ref %}
+    pull_policy: never   # built on this VM, not in any registry
+{% endif %}
     container_name: nightscout
     restart: unless-stopped
     depends_on:
@@ -63,7 +66,7 @@ services:
       ENABLE: "{{ nightscout_enable }}"
       AUTH_DEFAULT_ROLES: "{{ nightscout_auth_default_roles }}"
       INSECURE_USE_HTTP: "true"   # Traefik terminates TLS upstream
-      HOSTNAME: "{{ nightscout_domain }}"
+      HOSTNAME: "0.0.0.0"         # Bind to all interfaces so Traefik can reach the app
     # Bind the app port only to localhost so curl from the VM works for the
     # health check, but it isn't reachable on the public IP. Public access
     # comes via Traefik on 443.
@@ -77,9 +80,125 @@ services:
       - traefik.http.routers.nightscout.rule=Host(`{{ nightscout_domain }}`)
       - traefik.http.routers.nightscout.entrypoints=websecure
       - traefik.http.routers.nightscout.tls=true
+      - traefik.http.routers.nightscout.priority=10
       - traefik.http.routers.nightscout.tls.certresolver=letsencrypt
       - traefik.http.services.nightscout.loadbalancer.server.port=1337
       - traefik.docker.network=nightscout_web
+
+{% if glooko_bridge_enabled | default(false) %}
+  # ─── Glooko → Nightscout bridge ─────────────────────────────────────────────
+  # Polls Glooko's API for CGM readings (originally uploaded by CamAPS FX) and
+  # forwards them to the local Nightscout. Only on the internal network — the
+  # bridge reaches Nightscout at http://nightscout:1337, never via the public
+  # URL, so this leg of the pipeline doesn't round-trip through Traefik.
+  glooko-bridge:
+    image: {{ glooko_bridge_node_image }}
+    container_name: glooko-bridge
+    restart: unless-stopped
+    depends_on:
+      nightscout:
+        condition: service_started
+    working_dir: /app
+    environment:
+      CONNECT_SOURCE: "glooko"
+      CONNECT_GLOOKO_EMAIL: ${GLOOKO_EMAIL}
+      CONNECT_GLOOKO_PASSWORD: ${GLOOKO_PASSWORD}
+      CONNECT_GLOOKO_ENV: "{{ glooko_region }}"
+      CONNECT_GLOOKO_TIMEZONE_OFFSET: "0"
+      CONNECT_NIGHTSCOUT_ENDPOINT: "http://nightscout:1337"
+      CONNECT_API_SECRET: ${API_SECRET}
+      NODE_ENV: "production"
+    volumes:
+      - glooko-bridge-src:/app
+    networks:
+      - internal
+    entrypoint: ["/bin/sh", "-c"]
+    # Clone-if-missing then run the `nightscout-connect forever` CLI. Keeps the
+    # image generic; rebuild from scratch by deleting the named volume.
+    command:
+      - |
+        set -e
+        if [ ! -f /app/package.json ]; then
+          apk add --no-cache git
+          git clone --depth 1 --branch {{ glooko_bridge_git_ref }} {{ glooko_bridge_repo }} /app
+        fi
+        cd /app
+        # NOTE: nightscout-connect requires some runtime deps (e.g. moment)
+        # that are listed in devDependencies upstream. NODE_ENV=production
+        # causes npm to skip devDeps, so we force --include=dev.
+        npm install --include=dev --no-audit --no-fund
+        mkdir -p /tmp/har
+        exec node /app/bin/nightscout-connect capture /tmp/har
+{% endif %}
+
+  status:
+    image: python:3.12-slim
+    container_name: nightscout-status
+    restart: unless-stopped
+    depends_on:
+      nightscout:
+        condition: service_started
+    working_dir: /app
+    environment:
+      NIGHTSCOUT_URL: "http://nightscout:1337"
+      API_SECRET: ${API_SECRET}
+      STATUS_TZ: "Europe/London"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./status-app:/app:ro
+    networks:
+      - web
+      - internal
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.status.rule=Host(`{{ nightscout_domain }}`) && PathPrefix(`/status`)
+      - traefik.http.routers.status.priority=20
+      - traefik.http.routers.status.entrypoints=websecure
+      - traefik.http.routers.status.tls=true
+      - traefik.http.routers.status.tls.certresolver=letsencrypt
+      - traefik.http.services.status.loadbalancer.server.port=8080
+      - traefik.docker.network=nightscout_web
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        pip install --no-cache-dir -r /app/requirements.txt
+        exec python /app/app.py
+
+{% if camaps_companion_enabled | default(false) %}
+  camaps-companion-bridge:
+    image: python:3.12-slim
+    container_name: camaps-companion-bridge
+    restart: unless-stopped
+    depends_on:
+      nightscout:
+        condition: service_started
+    working_dir: /app
+    environment:
+      CAMAPS_COMPANION_EMAIL: ${CAMAPS_COMPANION_EMAIL}
+      CAMAPS_COMPANION_PASSWORD: ${CAMAPS_COMPANION_PASSWORD}
+      CAMAPS_COGNITO_REGION: ${CAMAPS_COGNITO_REGION}
+      CAMAPS_COGNITO_USER_POOL_ID: ${CAMAPS_COGNITO_USER_POOL_ID}
+      CAMAPS_COGNITO_CLIENT_ID: ${CAMAPS_COGNITO_CLIENT_ID}
+      CAMAPS_COGNITO_IDENTITY_POOL_ID: ${CAMAPS_COGNITO_IDENTITY_POOL_ID}
+      CAMAPS_DYNAMODB_TABLE: ${CAMAPS_DYNAMODB_TABLE}
+      CAMAPS_POLL_SECONDS: ${CAMAPS_POLL_SECONDS}
+      CONNECT_NIGHTSCOUT_ENDPOINT: "http://nightscout:1337"
+      CONNECT_API_SECRET: ${API_SECRET}
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./camaps_companion_poller.py:/app/poller.py:ro
+    networks:
+      - internal
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        pip install --no-cache-dir boto3 pycognito requests
+        exec python /app/poller.py
+{% endif %}
 
 networks:
   web:
@@ -92,3 +211,7 @@ networks:
 volumes:
   mongo-data:
     driver: local
+{% if glooko_bridge_enabled | default(false) %}
+  glooko-bridge-src:
+    driver: local
+{% endif %}

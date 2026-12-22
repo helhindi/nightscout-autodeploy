@@ -105,7 +105,7 @@ Total time on a fresh Oracle ARM VM: ~4 minutes.
 
 ### Nightscout role
 - Renders `docker-compose.yml` and `.env` (mode 0600) into `/opt/nightscout`
-- Pulls images, brings stack up
+- Builds Nightscout from the pinned fork commit, pulls the other images, brings stack up
 - Waits for `http://127.0.0.1:1337/api/v1/status.json` to return 200
 
 ## Common operations
@@ -124,10 +124,37 @@ Total time on a fresh Oracle ARM VM: ~4 minutes.
 ssh ubuntu@your.vm.ip
 sudo -u nightscout -H bash -c 'cd /opt/nightscout && docker compose ps'
 sudo -u nightscout -H bash -c 'cd /opt/nightscout && docker compose logs -f nightscout'
+```
 
-# Pull latest Nightscout image and restart
-ssh ubuntu@your.vm.ip
-sudo -u nightscout -H bash -c 'cd /opt/nightscout && docker compose pull && docker compose up -d'
+### Upgrading Nightscout
+
+Nightscout is built on the VM from the fork commit pinned in
+`ansible/roles/nightscout/defaults/main.yml`. To upgrade, change
+`nightscout_build_ref` to a newer full commit SHA and run `./deploy.sh --tags app`.
+The old version keeps running while the new one builds. Building needs about 2 GB
+of free memory (RAM plus swap).
+
+Before the Nightscout image changes, the database is dumped to
+`/opt/nightscout/backups/`. Old backups are not deleted. To restore one:
+
+```bash
+sudo -u nightscout -H bash -c 'cd /opt/nightscout && docker compose stop nightscout'
+sudo cat /opt/nightscout/backups/FILE.archive.gz | sudo docker exec -i nightscout-mongo sh -c 'mongorestore --archive --gzip --drop --authenticationDatabase admin -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD"'
+sudo -u nightscout -H bash -c 'cd /opt/nightscout && docker compose start nightscout'
+```
+
+To go back to the published image, set `nightscout_build_ref: ""` in
+`group_vars/all.yml` and redeploy.
+
+### One-off: old cartridge units counted as insulin
+
+`/status` used to save cartridge units as `insulin`, which Nightscout counts as a
+delivered dose in IOB and reports. It now saves them as `cartridgeUnits`. After
+deploying that change, convert the entries already saved by running this on the VM.
+Only cartridge entries are touched, and the number is kept:
+
+```bash
+sudo docker exec nightscout-mongo sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin nightscout --eval "db.treatments.updateMany({eventType: \"Insulin Change\", insulin: {\$gt: 0}}, {\$rename: {insulin: \"cartridgeUnits\"}})"' && sudo docker restart nightscout
 ```
 
 ## Pointing CamAPS FX data at it (the bridge)
